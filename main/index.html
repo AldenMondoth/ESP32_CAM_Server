@@ -1,40 +1,95 @@
 <!DOCTYPE html>
 <html>
-<head>
-    <title>ESP32-CAM Live View</title>
-</head>
-<body>
-    <h1>ESP32-CAM Live View</h1>
-    <canvas id="canvas" width="640" height="480" style="max-width: 100%; border: 1px solid #000;"></canvas>
+    <head>
+        <title>ESP32-CAM CCTV Live Broadcast</title>
+        <style>
+body { font-family: Arial, sans-serif; text-align: center; background: #1a1a1a; color: white; margin: 0; padding: 20px; }
+canvas { max-width: 100%; height: auto; border: 2px solid #444; border-radius: 8px; box-shadow: 0 4px 10px rgba(0,0,0,0.5); }
+        </style>
+    </head>
+    <body>
+        <h2>ESP32-CAM CCTV Live Broadcast</h2>
+        <canvas id="canvas" width="640" height="480"></canvas>
 
-    <script>
-        window.addEventListener('load', () => {
-            const canvas = document.getElementById('canvas');
-            const ctx = canvas.getContext('2d');
+        <script>
+            window.addEventListener('load', () => {
+                const canvas = document.getElementById('canvas');
+                const ctx = canvas.getContext('2d');
 
-            const ws = new WebSocket(`ws://${window.location.host}/stream`);
-            ws.binaryType = 'blob';
+                // Timing & FPS tracking variables
+                let frameCount = 0;
+                let startTime = null;          // Set when the first frame arrives
+                let lastFpsUpdate = null;       // For rolling real-time FPS
+                let framesInLastSecond = 0;
+                let currentFps = 0;
+                let avgFps = 0;
 
-            ws.onopen = () => {
-                console.log('Connected to ESP32 WebSocket');
-            };
+                const ws = new WebSocket(`ws://${window.location.host}/stream`);
+                ws.binaryType = 'blob';
 
-            ws.onmessage = (event) => {
-                if (event.data instanceof Blob) {
-                    const img = new Image();
-                    const url = URL.createObjectURL(event.data);
-                    
-                    img.onload = () => {
-                        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-                        URL.revokeObjectURL(url); // Clean up memory
-                    };
-                    img.src = url;
-                }
-            };
+                ws.onopen = () => {
+                    console.log('Connected to CCTV stream');
+                };
 
-            ws.onclose = () => console.log('WebSocket closed');
-            ws.onerror = (err) => console.error('WebSocket error:', err);
-        });
-    </script>
-</body>
+                ws.onmessage = async (event) => {
+                    if (event.data instanceof Blob) {
+                        const now = performance.now();
+
+                        // 1. Initialize clock on the very first frame
+                        if (!startTime) {
+                            startTime = now;
+                            lastFpsUpdate = now;
+                        }
+
+                        frameCount++;
+                        framesInLastSecond++;
+
+                        // 2. Calculate Total Running Time
+                        const elapsedSeconds = (now - startTime) / 1000;
+                        const mins = Math.floor(elapsedSeconds / 60).toString().padStart(2, '0');
+                        const secs = Math.floor(elapsedSeconds % 60).toString().padStart(2, '0');
+                        const timeString = `${mins}:${secs}`;
+
+                        // 3. Calculate Overall Average FPS
+                        if (elapsedSeconds > 0) {
+                            avgFps = (frameCount / elapsedSeconds).toFixed(1);
+                        }
+
+                        // 4. Calculate Real-Time FPS (updates once every 1000ms)
+                        if (now - lastFpsUpdate >= 1000) {
+                            currentFps = ((framesInLastSecond * 1000) / (now - lastFpsUpdate)).toFixed(1);
+                            lastFpsUpdate = now;
+                            framesInLastSecond = 0;
+                        }
+
+                        try {
+                            const bitmap = await createImageBitmap(event.data);
+
+                            if (canvas.width !== bitmap.width || canvas.height !== bitmap.height) {
+                                canvas.width = bitmap.width;
+                                canvas.height = bitmap.height;
+                            }
+
+                            ctx.drawImage(bitmap, 0, 0);
+                            bitmap.close();
+
+                            // 5. Draw On-Screen Display (OSD) HUD overlay
+                            ctx.fillStyle = "rgba(0, 0, 0, 0.5)"; // semi-transparent black banner
+                            ctx.fillRect(5, 5, 340, 30);
+
+                            ctx.fillStyle = "lime";
+                            ctx.font = "14px monospace";
+                            ctx.fillText(`FPS: ${currentFps} (Avg: ${avgFps}) | ${timeString} | #${frameCount}`, 12, 25);
+
+                        } catch (err) {
+                            console.warn("Decode error:", err);
+                        }
+                    }
+                };
+
+                ws.onclose = () => console.log('WebSocket closed');
+                ws.onerror = (err) => console.error('WebSocket error:', err);
+            });
+        </script>
+    </body>
 </html>

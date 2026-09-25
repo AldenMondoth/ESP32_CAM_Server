@@ -6,8 +6,8 @@
 #include "esp_wifi.h"
 #include "freertos/event_groups.h"
 #include "nvs_flash.h"
-#include <string.h>
 #include "sdkconfig.h"
+#include <string.h>
 
 static const char *TAG = "WIFI_MGR";
 #define MY_ESP_WIFI_SSID CONFIG_ESP_WIFI_SSID

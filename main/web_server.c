@@ -11,6 +11,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/idf_additions.h"
 #include "freertos/task.h"
+#include <sys/select.h>
 
 static const char *TAG = "WEB_SRV";
 
@@ -41,6 +42,12 @@ static esp_err_t stream_handler(httpd_req_t *req) {
 
   esp_err_t res = ESP_OK;
   if (req->method == HTTP_GET) {
+    int sockfd = httpd_req_to_sockfd(req);
+    if (sockfd >= 0) {
+
+      int enable = 1;
+      setsockopt(sockfd, IPPROTO_TCP, TCP_NODELAY, &enable, sizeof(enable));
+    }
     ESP_LOGI(TAG, "Handshake done, the new connection was opened");
     return ESP_OK;
   }
@@ -72,6 +79,10 @@ static esp_err_t stream_handler(httpd_req_t *req) {
 
   return ESP_OK;
 }
+
+/*
+ * FreeRTOS task runs
+ * */
 void cam_stream_task(void *pvParameters) {
   httpd_handle_t server = (httpd_handle_t)pvParameters;
   static int64_t last_frame = 0;
@@ -86,16 +97,18 @@ void cam_stream_task(void *pvParameters) {
     // 1. MUST BE LOCAL TO THE LOOP: Resets array capacity to 8 on EVERY
     // iteration
     size_t fds = 8;
-    int client_fds[8];
+    int raw_client_fds[8];
+    int ws_fds[8];
     int ws_client_count = 0;
 
-    esp_err_t res = httpd_get_client_list(server, &fds, client_fds);
+    esp_err_t res = httpd_get_client_list(server, &fds, raw_client_fds);
 
     if (res == ESP_OK && fds > 0) {
       for (size_t i = 0; i < fds; i++) {
-        int client_info = httpd_ws_get_fd_info(server, client_fds[i]);
-        if (client_info == HTTPD_WS_CLIENT_WEBSOCKET) {
-          ws_client_count++;
+
+        if (httpd_ws_get_fd_info(server, raw_client_fds[i]) ==
+            HTTPD_WS_CLIENT_WEBSOCKET) {
+          ws_fds[ws_client_count++] = raw_client_fds[i];
         }
       }
     }
@@ -103,6 +116,7 @@ void cam_stream_task(void *pvParameters) {
     // 2. If no clients are connected, sleep and wait
     if (ws_client_count == 0) {
       vTaskDelay(pdMS_TO_TICKS(100)); // 100ms sleep
+      last_frame = esp_timer_get_time();
       continue;
     }
 
@@ -117,6 +131,11 @@ void cam_stream_task(void *pvParameters) {
     size_t jpg_len = fb->len;
     uint8_t *jpg_buf = fb->buf;
 
+    if (fb->len > 20000) {
+      camera_release_frame(fb);
+      continue;
+    }
+
     httpd_ws_frame_t ws_img = {.final = true,
                                .fragmented = false,
                                .type = HTTPD_WS_TYPE_BINARY,
@@ -124,17 +143,37 @@ void cam_stream_task(void *pvParameters) {
                                .len = jpg_len};
 
     // 4. Send to all active WebSocket clients
-    for (size_t i = 0; i < fds; i++) {
-      if (httpd_ws_get_fd_info(server, client_fds[i]) ==
-          HTTPD_WS_CLIENT_WEBSOCKET) {
-        esp_err_t send_err =
-            httpd_ws_send_frame_async(server, client_fds[i], &ws_img);
-        if (send_err != ESP_OK) {
-          ESP_LOGW(TAG, "Failed to send frame to fd %d (err: %d)",
-                   client_fds[i], send_err);
-        }
+    for (size_t i = 0; i < ws_client_count; i++) {
+      /*
+      fd_set write_fds;
+      FD_ZERO(&write_fds);
+      FD_SET(ws_fds[i], &write_fds);
+
+      struct timeval tv = {.tv_sec = 0, .tv_usec = 0};
+
+      int ready = select(ws_fds[i] + 1, NULL, &write_fds, NULL, &tv);
+
+      if (ready > 0 && FD_ISSET(ws_fds[i], &write_fds)) {
+
+
+      */
+      esp_err_t send_err =
+          httpd_ws_send_frame_async(server, ws_fds[i], &ws_img);
+      if (send_err != ESP_OK) {
+        ESP_LOGW(TAG, "Send error on fd %d, closing desynced socket",
+                 ws_fds[i]);
+        httpd_sess_trigger_close(server, ws_fds[i]);
       }
     }
+
+    /*
+    esp_err_t send_err =
+        httpd_ws_send_frame_async(server, ws_fds[i], &ws_img);
+    if (send_err != ESP_OK) {
+      ESP_LOGW(TAG, "Failed to send frame to fd %d (err: %d)", ws_fds[i],
+               send_err);
+    }
+    */
 
     camera_release_frame(fb);
     fb = NULL;
@@ -151,7 +190,7 @@ void cam_stream_task(void *pvParameters) {
                ws_client_count);
     }
 
-    vTaskDelay(pdMS_TO_TICKS(40)); // ~25 FPS
+    vTaskDelay(pdMS_TO_TICKS(90)); // ~11 FPS
   }
 
   vTaskDelete(NULL);

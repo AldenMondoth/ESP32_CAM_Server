@@ -48,16 +48,16 @@ static camera_config_t camera_config = {
     .pin_pclk = CAM_PIN_PCLK,
 
     // --- CRITICAL FIXES FOR OV3660 TIMING ---
-    .xclk_freq_hz = 10000000, // Reduced to 10MHz for signal stability
+    .xclk_freq_hz = 20000000, // Reduced to 10MHz for signal stability
     .ledc_timer = LEDC_TIMER_0,
     .ledc_channel = LEDC_CHANNEL_0,
 
     .pixel_format = PIXFORMAT_JPEG,
-    .frame_size = FRAMESIZE_VGA, // 640x480
-    .jpeg_quality = 12,          // Quality: 10-15 recommended
-    .fb_count = 2,               // Double buffering
+    .frame_size = FRAMESIZE_QVGA, // 640x480
+    .jpeg_quality = 18,           // Quality: 10-15 recommended
+    .fb_count = 2,                // Double buffering
     .fb_location = CAMERA_FB_IN_PSRAM,
-    .grab_mode = CAMERA_GRAB_WHEN_EMPTY // Grab latest frame
+    .grab_mode = CAMERA_GRAB_LATEST // Grab latest frame
 };
 
 void camera_handler_init() {
