@@ -68,6 +68,8 @@ void wifi_manager_init(void) {
   ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &wifi_config));
   ESP_ERROR_CHECK(esp_wifi_start());
 
+  ESP_ERROR_CHECK(esp_wifi_set_ps(WIFI_PS_NONE));
+
   ESP_LOGI(TAG,
            "Attempting connection with SSID: [%s], Password: [%s] (Length: %d)",
            (char *)wifi_config.sta.ssid, (char *)wifi_config.sta.password,

@@ -162,6 +162,16 @@ dependencies:
       registry_url: https://components.espressif.com/
       type: service
     version: 1.4.1
+  espressif/led_strip:
+    component_hash: 28621486f77229aaf81c71f5e15d6fbf36c2949cf11094e07090593e659e7639
+    dependencies:
+    - name: idf
+      require: private
+      version: '>=5.0'
+    source:
+      registry_url: https://components.espressif.com/
+      type: service
+    version: 3.0.3
   idf:
     source:
       type: idf
@@ -169,7 +179,8 @@ dependencies:
 direct_dependencies:
 - espressif/esp32-camera
 - espressif/ethernet_init
+- espressif/led_strip
 - idf
-manifest_hash: 6a98eaa03b82e923c904581d3bb9f0f014682615cc2ca38bf14773906b5554cd
+manifest_hash: fc6433b7f297c9ee583bb7e301d3220d7a58d420f4d03d601b30fae1d4600389
 target: esp32s3
 version: 3.0.0

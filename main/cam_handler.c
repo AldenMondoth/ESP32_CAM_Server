@@ -53,20 +53,29 @@ static camera_config_t camera_config = {
     .ledc_channel = LEDC_CHANNEL_0,
 
     .pixel_format = PIXFORMAT_JPEG,
-    .frame_size = FRAMESIZE_QVGA, // 640x480
-    .jpeg_quality = 18,           // Quality: 10-15 recommended
-    .fb_count = 2,                // Double buffering
+    .frame_size = FRAMESIZE_VGA, // 640x480
+    .jpeg_quality = 10,          // Quality: 10-15 recommended
+    .fb_count = 2,               // Double buffering
     .fb_location = CAMERA_FB_IN_PSRAM,
     .grab_mode = CAMERA_GRAB_LATEST // Grab latest frame
 };
 
 void camera_handler_init() {
   esp_err_t err = esp_camera_init(&camera_config);
+
   if (err != ESP_OK) {
     ESP_LOGE(TAG, "Camera Init Failed 0x%x", err);
     return;
   }
   ESP_LOGI(TAG, "Camera Init Succeeded");
+
+  sensor_t *s = esp_camera_sensor_get();
+
+  if (s != NULL) {
+
+    s->set_hmirror(s, 1);
+    s->set_saturation(s, 1);
+  }
 }
 
 camera_fb_t *camera_acquire_frame() { return esp_camera_fb_get(); }

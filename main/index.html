@@ -32,6 +32,9 @@ canvas { max-width: 100%; height: auto; border: 2px solid #444; border-radius: 8
                 };
 
                 ws.onmessage = async (event) => {
+
+                    ws.send('k');
+
                     if (event.data instanceof Blob) {
                         const now = performance.now();
 
@@ -79,7 +82,7 @@ canvas { max-width: 100%; height: auto; border: 2px solid #444; border-radius: 8
 
                             ctx.fillStyle = "lime";
                             ctx.font = "14px monospace";
-                            ctx.fillText(`FPS: ${currentFps} (Avg: ${avgFps}) | ${timeString} | #${frameCount}`, 12, 25);
+                            ctx.fillText(`FPS: ${currentFps} (Avg: ${avgFps}) | ${timeString} `, 12, 25);
 
                         } catch (err) {
                             console.warn("Decode error:", err);

@@ -124,7 +124,7 @@ void cam_stream_task(void *pvParameters) {
     camera_fb_t *fb = camera_acquire_frame();
     if (!fb) {
       ESP_LOGW(TAG, "Frame capture failed");
-      vTaskDelay(pdMS_TO_TICKS(40));
+      vTaskDelay(pdMS_TO_TICKS(20));
       continue;
     }
 
@@ -144,7 +144,7 @@ void cam_stream_task(void *pvParameters) {
 
     // 4. Send to all active WebSocket clients
     for (size_t i = 0; i < ws_client_count; i++) {
-      /*
+
       fd_set write_fds;
       FD_ZERO(&write_fds);
       FD_SET(ws_fds[i], &write_fds);
@@ -155,14 +155,23 @@ void cam_stream_task(void *pvParameters) {
 
       if (ready > 0 && FD_ISSET(ws_fds[i], &write_fds)) {
 
+        esp_err_t send_err =
+            httpd_ws_send_frame_async(server, ws_fds[i], &ws_img);
 
-      */
-      esp_err_t send_err =
-          httpd_ws_send_frame_async(server, ws_fds[i], &ws_img);
-      if (send_err != ESP_OK) {
-        ESP_LOGW(TAG, "Send error on fd %d, closing desynced socket",
-                 ws_fds[i]);
-        httpd_sess_trigger_close(server, ws_fds[i]);
+        if (send_err != ESP_OK) {
+
+          int sock_err = errno;
+
+          if (sock_err == 11) {
+
+            ESP_LOGW(TAG, "Wifi busy, skipping frame on fd %d", ws_fds[i]);
+          } else if (sock_err == 104 || sock_err == 128) {
+
+            ESP_LOGW(TAG, "Send error on fd %d, closing desynced socket",
+                     ws_fds[i]);
+            httpd_sess_trigger_close(server, ws_fds[i]);
+          }
+        }
       }
     }
 
@@ -178,6 +187,15 @@ void cam_stream_task(void *pvParameters) {
     camera_release_frame(fb);
     fb = NULL;
 
+    // Resource Monitoring
+
+    ESP_LOGI(TAG, "Free Heap: %u bytes, Free PSRAM: %u bytes",
+             (uint32_t)esp_get_free_heap_size(),
+             (uint32_t)esp_get_free_internal_heap_size());
+
+    UBaseType_t remaining_stack = uxTaskGetStackHighWaterMark(NULL);
+    ESP_LOGI(TAG, "Unused stack headroom: %u bytes", (uint32_t)remaining_stack);
+
     // 5. FPS Logging
     int64_t fr_end = esp_timer_get_time();
     int64_t frame_time = (fr_end - last_frame) / 1000;
@@ -190,7 +208,7 @@ void cam_stream_task(void *pvParameters) {
                ws_client_count);
     }
 
-    vTaskDelay(pdMS_TO_TICKS(90)); // ~11 FPS
+    vTaskDelay(pdMS_TO_TICKS(20)); // ~30 FPS
   }
 
   vTaskDelete(NULL);
@@ -205,7 +223,7 @@ void start_web_server(void) {
   config.stack_size = 8192;
   // Increase max URI handlers if you add many routes
   config.max_uri_handlers = 8;
-  config.send_wait_timeout = 1; // 1 second timeout instead of 6 seconds
+  config.send_wait_timeout = 1; // 3 second timeout instead of 6 seconds
   config.recv_wait_timeout = 1;
 
   if (httpd_start(&server, &config) == ESP_OK) {
